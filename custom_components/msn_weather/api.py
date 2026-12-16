@@ -29,6 +29,9 @@ from .const import (
 
 LIFE_SUBTYPE_PARAM = ",".join(str(k) for k in LIFE_SUBTYPES)
 
+# errors a changed MSN response format can raise while parsing
+_PARSE_ERRORS = (KeyError, IndexError, TypeError, ValueError, AttributeError)
+
 _PAST_OR_FUTURE = re.compile(r"(PastDay|MultidayYesterday|FutureDay|Upcoming)$")
 
 USER_AGENT = (
@@ -509,6 +512,8 @@ class MsnWeatherClient:
                 return await resp.json(content_type=None)
         except (aiohttp.ClientError, TimeoutError) as err:
             raise MsnWeatherError(str(err)) from err
+        except ValueError as err:  # not JSON, e.g. an HTML error page
+            raise MsnWeatherError(f"Invalid JSON: {err}") from err
 
     async def async_get(self) -> MsnWeatherData:
         return parse_response(await self.async_get_raw())
@@ -526,10 +531,17 @@ class MsnWeatherClient:
                 return await resp.json(content_type=None)
         except (aiohttp.ClientError, TimeoutError) as err:
             raise MsnWeatherError(str(err)) from err
+        except ValueError as err:  # not JSON, e.g. an HTML error page
+            raise MsnWeatherError(f"Invalid JSON: {err}") from err
 
-    async def async_get_climate(self) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-        """Climate normals/records for today and the ~30 day calendar forecast."""
-        today = datetime.now()
+    async def async_get_climate(
+        self, today: datetime | None = None
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """Climate normals/records for today and the ~30 day calendar forecast.
+
+        today is the current time at the location; the dates of the request follow it.
+        """
+        today = today or datetime.now()
         common = {
             "apiKey": self.api_key,
             "cm": self.language,
@@ -568,8 +580,25 @@ class MsnWeatherClient:
             ),
             return_exceptions=True,
         )
-        climate = parse_climate(trends) if isinstance(trends, dict) else {}
-        monthly = parse_calendar(calendar) if isinstance(calendar, dict) else []
+        climate: dict[str, Any] = {}
+        monthly: list[dict[str, Any]] = []
+        errors: list[Exception] = []
+        # one part failing (HTTP error or a changed format) keeps the other part
+        for payload, parser, name in ((trends, parse_climate, "climate"), (calendar, parse_calendar, "calendar")):
+            if not isinstance(payload, dict):
+                errors.append(payload if isinstance(payload, Exception) else MsnWeatherError(f"{name}: no data"))
+                continue
+            try:
+                result = parser(payload)
+            except _PARSE_ERRORS as err:
+                errors.append(MsnWeatherError(f"Unexpected {name} response: {err!r}"))
+                continue
+            if name == "climate":
+                climate = result
+            else:
+                monthly = result
+        if len(errors) == 2:
+            raise MsnWeatherError("; ".join(str(e) for e in errors))
         return climate, monthly
 
     async def async_get_storms(self) -> list[dict[str, Any]]:
@@ -586,7 +615,10 @@ class MsnWeatherClient:
         listing = await self._get_json(
             HURRICANE_LIST_URL, {**common, "hurricanelisttype": "ActiveList"}
         )
-        ids = [f.get("id") for f in listing.get("features") or [] if f.get("id")]
+        try:
+            ids = [f.get("id") for f in listing.get("features") or [] if f.get("id")]
+        except _PARSE_ERRORS as err:
+            raise MsnWeatherError(f"Unexpected cyclone list: {err!r}") from err
 
         async def detail(storm_id: str) -> tuple[str, list]:
             try:
@@ -595,10 +627,14 @@ class MsnWeatherClient:
                 )
             except MsnWeatherError:
                 return storm_id, []
-            return storm_id, data.get("features") or []
+            features = data.get("features") if isinstance(data, dict) else None
+            return storm_id, features if isinstance(features, list) else []
 
         details = dict(await asyncio.gather(*(detail(i) for i in ids)))
-        return parse_storms(listing, details, self.latitude, self.longitude)
+        try:
+            return parse_storms(listing, details, self.latitude, self.longitude)
+        except _PARSE_ERRORS as err:
+            raise MsnWeatherError(f"Unexpected cyclone response: {err!r}") from err
 
 
 # MSN enum "HistoricalSummaryData"

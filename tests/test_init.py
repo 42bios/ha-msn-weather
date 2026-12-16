@@ -214,3 +214,10 @@ async def test_follows_home_location(hass: HomeAssistant, mock_client, mock_fron
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert (entry.data[CONF_LATITUDE], entry.data[CONF_LONGITUDE]) == (41.0, -73.0)
+
+
+async def test_climate_dates_follow_the_location(hass: HomeAssistant, mock_client, mock_frontend) -> None:
+    """The climate request uses today's date at the location, not the system clock."""
+    await _setup(hass)
+    today = mock_client.async_get_climate.call_args.args[0]
+    assert str(today.tzinfo) == "America/New_York"
