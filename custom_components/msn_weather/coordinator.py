@@ -162,7 +162,9 @@ class MsnWeatherCoordinator(DataUpdateCoordinator[MsnWeatherData]):
         data.storms_visible = self._filter_storms(self._storms)
         if self._climate_fetched is None or data.fetched - self._climate_fetched > timedelta(hours=6):
             try:
-                self._climate, self._monthly = await self.client.async_get_climate()
+                tz_name = data.location.get("timezone")
+                tz = (dt_util.get_time_zone(tz_name) if tz_name else None) or dt_util.get_default_time_zone()
+                self._climate, self._monthly = await self.client.async_get_climate(dt_util.now(tz))
                 self._climate_fetched = data.fetched
             except MsnWeatherError as err:
                 _LOGGER.debug("Climate data unavailable: %s", err)
