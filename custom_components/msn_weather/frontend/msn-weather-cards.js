@@ -2397,9 +2397,19 @@ for (const [, cls] of CARDS) {
     cls.getConfigForm = wrapped;
   }
 }
+/** Card picker (HA 2026.6+): offer a card for the entity the user picked, if it is ours. */
+const entitySuggestion = (type, cls) => (hass, entityId) => {
+  const e = hass && hass.entities && hass.entities[entityId];
+  if (!e || e.platform !== "msn_weather") return null;
+  // the map card shows an image entity, all other cards a weather entity
+  const domain = type === "msn-weather-map-card" ? "image" : "weather";
+  if (entityId.split(".")[0] !== domain) return null;
+  const stub = cls.getStubConfig ? cls.getStubConfig(hass) : {};
+  return { config: { ...stub, type: `custom:${type}`, entity: entityId } };
+};
 for (const [type, cls, name, description] of CARDS) {
   if (!customElements.get(type)) customElements.define(type, cls);
-  if (!window.customCards.find((c) => c.type === type)) window.customCards.push({ type, name, description, preview: true, documentationURL: "https://github.com/42bios/ha-msn-weather" });
+  if (!window.customCards.find((c) => c.type === type)) window.customCards.push({ type, name, description, preview: true, documentationURL: "https://github.com/42bios/ha-msn-weather", getEntitySuggestion: entitySuggestion(type, cls) });
 }
 /* ----------------------------------------------------------------------- */
 /* Dashboard strategies – a complete weather view from all cards              */

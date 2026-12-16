@@ -3,7 +3,8 @@
 <p align="center"><img src="cards-hourly.jpg" alt="Hourly and minute-by-minute precipitation" width="49%"> <img src="cards-details.jpg" alt="Weather detail tiles and health and safety" width="49%"></p>
 
 The integration ships eleven cards and loads them automatically – no resource needs to be added. All cards have a
-visual editor and appear in the card picker as "MSN Weather – …".
+visual editor and appear in the card picker as "MSN Weather – …". From Home Assistant 2026.6 on, the card picker also
+suggests them under "Community" when you add a card for an MSN Weather entity (the map card for a map image entity).
 
 | Card | Content |
 |---|---|
